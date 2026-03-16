@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>Premium Wave Player</title>
+    <style>
+        :root {
+            --accent-red: #ff3b30; /* 參考圖片的紅色系 */
+            --bg-dark: #000000;
+            --glass: rgba(255, 255, 255, 0.1);
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: white;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        /* 檔案讀取遮罩 - 參考圖片的漸層感 */
+        #upload-overlay {
+            position: fixed;
+            inset: 0;
+            background: linear-gradient(180deg, #1c1c1e 0%, #000 100%);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            transition: 0.8s cubic-bezier(0.19, 1, 0.22, 1);
+        }
+
+        .drop-zone {
+            padding: 40px;
+            border: 1px solid var(--glass);
+            background: var(--glass);
+            border-radius: 40px;
+            text-align: center;
+            cursor: pointer;
+            backdrop-filter: blur(20px);
+        }
+
+        /* 主播放器容器 - 參考手機介面寬度 */
+        .player-card {
+            width: 380px;
+            height: 750px;
+            background: linear-gradient(180deg, #300a0a 0%, #000 40%);
+            border-radius: 50px;
+            position: relative;
+            padding: 40px 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.8);
+            border: 1px solid #222;
+        }
+
+        /* 巨大的等化器區域 (取代圖片中的專輯封面) */
+        #visualizer {
+            width: 320px;
+            height: 320px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 30px;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        .song-info { text-align: center; margin-bottom: 30px; }
+        .song-title { font-size: 22px; font-weight: bold; margin-bottom: 8px; }
+        .artist { color: var(--accent-red); font-size: 16px; opacity: 0.9; }
+
+        /* 播放進度條樣式 */
+        .progress-container { width: 90%; margin-bottom: 20px; }
+        #progress-bar { width: 100%; accent-color: white; height: 4px; cursor: pointer; }
+
+        /* 控制按鈕 - 參考圖片樣式 */
+        .controls { display: flex; align-items: center; gap: 40px; margin-bottom: 30px; }
+        .btn-ctrl { background: none; border: none; color: white; cursor: pointer; font-size: 32px; transition: 0.2s; }
+        .btn-play { font-size: 50px; }
+        .btn-ctrl:active { transform: scale(0.9); opacity: 0.7; }
+
+        /* 拖曳條組 (速度與音量) */
+        .sliders { width: 90%; display: flex; flex-direction: column; gap: 15px; }
+        .slider-item { display: flex; align-items: center; gap: 15px; font-size: 12px; color: #888; }
+        .slider-item input { flex: 1; accent-color: #666; }
+        .val-badge { min-width: 45px; text-align: right; font-family: monospace; color: white; }
+
+        /* 使用說明按鈕與面板 */
+        .info-toggle { position: absolute; top: 40px; right: 30px; font-size: 20px; color: #666; cursor: pointer; }
+        #instruction-panel {
+            position: absolute;
+            bottom: 40px;
+            width: 80%;
+            background: rgba(255,255,255,0.05);
+            padding: 15px;
+            border-radius: 20px;
+            font-size: 12px;
+            line-height: 1.6;
+            color: #aaa;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        #instruction-panel kbd { background: #333; padding: 2px 4px; border-radius: 4px; color: white; }
+    </style>
+</head>
+<body>
+
+    <div id="upload-overlay">
+        <div class="drop-zone" id="drop-zone">
+            <div style="font-size: 50px; margin-bottom: 20px;">🎵</div>
+            <h2 style="margin: 0;">載入您的音樂檔案</h2>
+            <p style="opacity: 0.5;">點擊此處或拖入 MP3 進行播放</p>
+        </div>
+        <input type="file" id="file-input" accept="audio/*" style="display: none;">
+    </div>
+
+    <div class="player-card">
+        <div class="info-toggle" onclick="document.getElementById('instruction-panel').style.display = 'block'">ⓘ</div>
+        
+        <canvas id="visualizer"></canvas>
+
+        <div class="song-info">
+            <div id="song-name" class="song-title">My Track</div>
+            <div class="artist">Local Media Player</div>
+        </div>
+
+        <div class="progress-container">
+            <input type="range" id="progress-bar" value="0" step="0.1">
+        </div>
+
+        <div class="controls">
+            <button class="btn-ctrl" onclick="changeTime(-5)">⏪</button>
+            <button class="btn-ctrl btn-play" id="playBtn" onclick="togglePlay()">▶</button>
+            <button class="btn-ctrl" onclick="changeTime(5)">⏩</button>
+        </div>
+
+        <div class="sliders">
+            <div class="slider-item">
+                <span>速度</span>
+                <input type="range" id="speedSlider" min="0.33" max="3" step="0.01" value="1">
+                <span id="speedVal" class="val-badge">1.0x</span>
+            </div>
+            <div class="slider-item">
+                <span>音量</span>
+                <input type="range" id="volumeSlider" min="0" max="1" step="0.01" value="0.7">
+                <span id="volVal" class="val-badge">70%</span>
+            </div>
+        </div>
+
+        <div id="instruction-panel" style="display: none;" onclick="this.style.display='none'">
+            <strong>💡 操作說明 (點擊關閉)</strong><br>
+            • <kbd>Space</kbd>：播放 / 暫停<br>
+            • <kbd>←</kbd> <kbd>→</kbd>：倒轉 / 快轉 5 秒<br>
+            • <kbd>↑</kbd> <kbd>↓</kbd>：增加 / 減少播放速度<br>
+            • 支持 1/3x 至 3x 變速播放
+        </div>
+    </div>
+
+    <audio id="audio"></audio>
+
+    <script>
+        const audio = document.getElementById('audio');
+        const fileInput = document.getElementById('file-input');
+        const dropZone = document.getElementById('drop-zone');
+        const overlay = document.getElementById('upload-overlay');
+        const playBtn = document.getElementById('playBtn');
+        const speedSlider = document.getElementById('speedSlider');
+        const volumeSlider = document.getElementById('volumeSlider');
+        const progressBar = document.getElementById('progress-bar');
+        const canvas = document.getElementById('visualizer');
+        const ctx = canvas.getContext('2d');
+
+        let audioCtx, analyser, source, dataArray;
+
+        // 檔案讀取邏輯
+        dropZone.onclick = () => fileInput.click();
+        fileInput.onchange = (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                audio.src = URL.createObjectURL(file);
+                document.getElementById('song-name').innerText = file.name;
+                overlay.style.transform = 'scale(1.2)';
+                overlay.style.opacity = '0';
+                setTimeout(() => overlay.style.display = 'none', 800);
+                initAudio();
+                audio.play();
+                playBtn.innerText = '⏸';
+            }
+        };
+
+        function initAudio() {
+            if (audioCtx) return;
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioCtx.createAnalyser();
+            source = audioCtx.createMediaElementSource(audio);
+            source.connect(analyser);
+            analyser.connect(audioCtx.destination);
+            analyser.fftSize = 256;
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+            draw();
+        }
+
+        // 繪製等化器 (參考圖片風格的漸層)
+        function draw() {
+            requestAnimationFrame(draw);
+            analyser.getByteFrequencyData(dataArray);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const barWidth = (canvas.width / dataArray.length) * 2;
+            let x = 0;
+            for(let i = 0; i < dataArray.length; i++) {
+                const barHeight = (dataArray[i] / 255) * canvas.height * 0.8;
+                const gradient = ctx.createLinearGradient(0, canvas.height, 0, 0);
+                gradient.addColorStop(0, '#ff3b30');
+                gradient.addColorStop(1, '#ff9f0a');
+                ctx.fillStyle = gradient;
+                ctx.fillRect(x, canvas.height - barHeight, barWidth - 2, barHeight);
+                x += barWidth;
+            }
+        }
+
+        // 基本功能控制
+        function togglePlay() {
+            if (audio.paused) { audio.play(); playBtn.innerText = '⏸'; }
+            else { audio.pause(); playBtn.innerText = '▶'; }
+        }
+
+        function changeTime(sec) { audio.currentTime += sec; }
+
+        speedSlider.oninput = () => {
+            audio.playbackRate = speedSlider.value;
+            document.getElementById('speedVal').innerText = parseFloat(speedSlider.value).toFixed(1) + 'x';
+        };
+
+        volumeSlider.oninput = () => {
+            audio.volume = volumeSlider.value;
+            document.getElementById('volVal').innerText = Math.round(volumeSlider.value * 100) + '%';
+        };
+
+        // 進度條同步
+        audio.ontimeupdate = () => {
+            progressBar.value = (audio.currentTime / audio.duration) * 100;
+        };
+        progressBar.oninput = () => {
+            audio.currentTime = (progressBar.value / 100) * audio.duration;
+        };
+
+        // 鍵盤核心控制 (符合要求)
+        window.addEventListener('keydown', (e) => {
+            if (overlay.style.display === 'none') {
+                switch(e.code) {
+                    case 'Space': e.preventDefault(); togglePlay(); break;
+                    case 'ArrowRight': changeTime(5); break;
+                    case 'ArrowLeft': changeTime(-5); break;
+                    case 'ArrowUp': 
+                        e.preventDefault();
+                        speedSlider.value = Math.min(3, parseFloat(speedSlider.value) + 0.1);
+                        speedSlider.oninput();
+                        break;
+                    case 'ArrowDown': 
+                        e.preventDefault();
+                        speedSlider.value = Math.max(0.33, parseFloat(speedSlider.value) - 0.1);
+                        speedSlider.oninput();
+                        break;
+                }
+            }
+        });
+
+        canvas.width = 320; canvas.height = 320;
+    </script>
+</body>
+</html>
